@@ -2251,13 +2251,24 @@ test("the rating badge: label, title, which values count", () => {
   );
   assert.equal(r({ user_rating: 5 }, "user_rating", "en").label, "★ 5.0");
   assert.equal(r({ user_rating: 0.04 }, "user_rating", "en").label, "★ 0.0");
-  for (const value of [0, -1, NaN, Infinity, "4.1", null, undefined, {}, [4]])
-    assert.equal(
-      r({ user_rating: value }, "user_rating", "en"),
-      null,
-      String(value),
-    );
-  assert.equal(r({}, "user_rating", "en"), null);
+  for (const value of [0, -1, NaN, Infinity, "4.1", null, undefined, {}, [4]]) {
+    const missing = r({ user_rating: value }, "user_rating", "en");
+    assert.equal(missing.label, "★ --", String(value));
+    assert.equal(missing.missing, true);
+    assert.equal(card.umcRatingText(missing), null);
+  }
+  assert.equal(
+    r({}, "press_rating", "fr").title,
+    "Note de la presse : aucune note",
+  );
+  assert.equal(
+    r({}, "user_rating", "en").title,
+    "Spectators' rating: no rating",
+  );
+  assert.equal(
+    card.umcRatingText(r({ user_rating: 4 }, "user_rating", "en")),
+    "4.0",
+  );
   assert.equal(r(null, "user_rating", "en"), null);
   assert.equal(
     r({ user_rating: 4 }, "title", "en"),
@@ -2273,7 +2284,7 @@ test("the rating badge: label, title, which values count", () => {
         r(film, "press_rating", "en").text,
         line("$press_rating", film),
       );
-    else assert.equal(r(film, "press_rating", "en"), null);
+    else assert.equal(r(film, "press_rating", "en").missing, true);
   }
 });
 
@@ -2378,11 +2389,11 @@ test("badge items: each token on its own, text kept or dropped, nothing at all",
   );
   assert.deepEqual(
     kinds(items("$user_rating_badge $press_rating_badge", { user_rating: 3 })),
-    ["user_rating"],
+    ["user_rating", "press_rating"],
   );
   assert.deepEqual(
     kinds(items("$user_rating_badge $press_rating_badge", { press_rating: 3 })),
-    ["press_rating"],
+    ["user_rating", "press_rating"],
   );
   // Text segments: resolved by the caller's function, dropped when empty.
   assert.deepEqual(kinds(items("Séances: $showtimes_badge", full)), [
@@ -2407,7 +2418,9 @@ test("badge items: each token on its own, text kept or dropped, nothing at all",
     }),
     [],
   );
-  assert.deepEqual(items("$certificate_badge $user_rating_badge", {}), []);
+  assert.deepEqual(kinds(items("$certificate_badge $user_rating_badge", {})), [
+    "user_rating",
+  ]);
   assert.deepEqual(items("$certificate_badge", null), []);
   // Text around badges that all vanish: the line is empty.
   assert.deepEqual(
@@ -2449,6 +2462,52 @@ test("the synopsis tooltip zone: the poster and the title only", () => {
   assert.equal(card.umcTooltipZone(fanart, "fanart", 300, 60), true);
   assert.equal(card.umcTooltipZone(fanart, "fanart", 50, 15), true);
   assert.equal(card.umcTooltipZone(fanart, "fanart", 50, 60), false);
+});
+
+test("the line tooltip: the full text of a cut line, only over that line", () => {
+  const rect = (left, top, right, bottom) => ({ left, top, right, bottom });
+  // An item whose svg spans x 100-300, with a title (line 0) and a line 2.
+  const make = (boxes) => ({
+    querySelector: () => ({
+      getBoundingClientRect: () => rect(100, 0, 300, 150),
+      querySelector: (selector) => {
+        const index = /_line(\d)_/.exec(selector)[1];
+        return boxes[index] && { getBoundingClientRect: () => boxes[index] };
+      },
+    }),
+  });
+  const lines = [];
+  lines[0] = { text: "The Extraordinarily Long Title", cut: true };
+  lines[2] = { text: "Drame, Thriller", cut: false };
+  const item = make({ 0: rect(112, 5, 290, 20), 2: rect(112, 40, 200, 52) });
+  const at = (x, y) => card.umcLineTextAt(item, lines, "a_to", "poster", x, y);
+  assert.equal(at(150, 12), "The Extraordinarily Long Title");
+  assert.equal(
+    at(295, 12),
+    "The Extraordinarily Long Title",
+    "rest of the row",
+  );
+  assert.equal(at(150, 46), null, "kept whole and inside the svg");
+  assert.equal(at(150, 30), null, "between lines");
+  assert.equal(at(50, 12), null, "left of the text");
+  // A line truncate() kept whole but that runs past the svg's right edge is cut too.
+  const clipped = make({ 2: rect(112, 40, 340, 52) });
+  assert.equal(
+    card.umcLineTextAt(clipped, lines, "a_to", "poster", 150, 46),
+    "Drame, Thriller",
+  );
+  // No svg (nothing drawn yet): no tooltip.
+  assert.equal(
+    card.umcLineTextAt(
+      { querySelector: () => null },
+      lines,
+      "a_to",
+      "poster",
+      150,
+      12,
+    ),
+    null,
+  );
 });
 
 test("the rating badge text: the star is drawn apart, the number is the plain text", () => {
