@@ -35,4 +35,4 @@ class MovieShowtimesEntity(CoordinatorEntity[MovieShowtimesCoordinator]):
             entry_type=DeviceEntryType.SERVICE,
         )
         if (url := provider.cinema_url(coordinator.cinema_id)) is not None:
-            self._attr_device_info["configuration_url"] = url
+            self._attr_device_info.configuration_url = url
